@@ -1,14 +1,14 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 
-function BackButton() {
+function BackButton({ to = '/scan', title = 'Geri' }) {
   const navigate = useNavigate();
 
   return (
-    <button 
-      className="back-button" 
-      onClick={() => navigate('/')} 
-      title="Ana Sayfaya Dön"
+    <button
+      className="back-button"
+      onClick={() => navigate(to)}
+      title={title}
     >
       {/* Ev (Home) İkonu SVG'si */}
       <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">

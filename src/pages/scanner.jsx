@@ -1,7 +1,7 @@
 // src/pages/Scanner.jsx
 import React, { useState, useEffect, useRef } from 'react';
 import { Html5Qrcode } from 'html5-qrcode';
-import { ref, get, update, onValue, query, limitToLast } from 'firebase/database';
+import { ref, get, onValue, query, limitToLast } from 'firebase/database';
 import { db, auth } from '../services/firebase';
 import { getIdToken } from 'firebase/auth';
 import { useNavigate } from 'react-router-dom';
@@ -22,24 +22,8 @@ async function getAuthHeader() {
   return { Authorization: `Bearer ${token}` };
 }
 
-// ── Yardımcı: Konum al (Promise) ────────────────────────────────────────────
-function getCurrentPosition() {
-  return new Promise((resolve, reject) => {
-    if (!navigator.geolocation) {
-      reject({ error: 'unsupported' });
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => resolve({ lat: pos.coords.latitude, lon: pos.coords.longitude }),
-      (err) => {
-        if (err.code === 1) reject({ error: 'denied' });
-        else if (err.code === 2) reject({ error: 'unavailable' });
-        else reject({ error: 'timeout' });
-      },
-      { timeout: 8000, maximumAge: 10000 }
-    );
-  });
-}
+// GPS konum doğrulaması devre dışı — kullanıcıdan konum izni istenmiyor.
+// Kod taraması sadece ID token + QR doğruluğu üzerinden yapılır.
 
 // ─────────────────────────────────────────────────────────────────────────────
 // ALT BİLEŞENLER
@@ -80,15 +64,24 @@ const QuestCountdown = ({ expiresAt, questId, onExpiry, language }) => {
     const calculateTime = () => {
       const difference = expiresAt - Date.now();
       if (difference <= 0) {
+        if (expiredCalledRef.current) return false; // tek çağrı garantisi
+        expiredCalledRef.current = true;
         setTimeLeft(language === 'tr' ? 'SÜRE DOLDU' : 'TIME IS UP');
         setIsUrgent(true);
 
-        // Süre dolduğunda database'de pasife çek
-        update(ref(db, `quests/${questId}`), { active: false })
+        // Backend expireQuest CF'ini çağır — RTDB rules client write'a izin vermez
+        getAuthHeader()
+          .then((headers) =>
+            fetch(EXPIRE_QUEST_URL, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', ...headers },
+              body: JSON.stringify({ questId }),
+            })
+          )
           .then(() => {
             if (onExpiry) onExpiry();
           })
-          .catch(err => console.error("Quest kapatılamadı:", err));
+          .catch((err) => console.error('Quest kapatılamadı:', err));
 
         return false;
       }
@@ -193,7 +186,6 @@ function Scanner() {
   const avatarLetter = (Array.from(currentPlayerName)[0] || '?').toUpperCase();
 
   const [message, setMessage] = useState('');
-  const [manualCode, setManualCode] = useState('');
   const [isCameraActive, setIsCameraActive] = useState(false);
   const [scannedLogos, setScannedLogos] = useState([]);
   const [scanHistory, setScanHistory] = useState([]);
@@ -404,20 +396,78 @@ function Scanner() {
     };
   }, []);
 
+  // Kamera başlatma — isCameraActive true olduğunda QR scanner'ı kur,
+  // false olduğunda mevcut bir tarayıcı varsa temiz şekilde durdur.
+  useEffect(() => {
+    if (!isCameraActive) return;
+
+    let cancelled = false;
+    const startScanner = async () => {
+      try {
+        setMessage(language === 'tr' ? 'Kamera hazırlanıyor...' : 'Preparing camera...');
+        const html5QrCode = new Html5Qrcode('reader');
+        html5QrCodeRef.current = html5QrCode;
+
+        await html5QrCode.start(
+          { facingMode: 'environment' },
+          {
+            fps: 10,
+            qrbox: (vw, vh) => {
+              const size = Math.floor(Math.min(vw, vh) * 0.75);
+              return { width: size, height: size };
+            },
+          },
+          (decodedText) => {
+            const text = decodedText.trim();
+            if (lastScannedRef.current !== text) {
+              lastScannedRef.current = text;
+              processCode(text, false);
+              setTimeout(() => { lastScannedRef.current = null; }, 3000);
+            }
+          },
+          () => { /* her decode hatasında loglamayalım, gürültülü olur */ },
+        );
+
+        if (cancelled) {
+          // Component bu arada kapatıldıysa hemen durdur
+          await html5QrCode.stop().catch(() => {});
+          await html5QrCode.clear().catch(() => {});
+          return;
+        }
+        setMessage('');
+      } catch (err) {
+        console.error('Camera start failed:', err);
+        const msg = err?.message || String(err);
+        const isPermission = /permission|denied|notallowed/i.test(msg);
+        setMessage(
+          isPermission
+            ? (language === 'tr'
+                ? 'Kamera izni verilmedi. Tarayıcı ayarlarından izin verip sayfayı yenile.'
+                : 'Camera permission denied. Allow it in browser settings and reload.')
+            : (language === 'tr'
+                ? 'Kamera başlatılamadı: ' + msg
+                : 'Could not start camera: ' + msg)
+        );
+        setIsCameraActive(false);
+      }
+    };
+
+    startScanner();
+
+    return () => {
+      cancelled = true;
+    };
+    // processCode'u dependency'e koymuyoruz; useCallback'le sarmamış halde her
+    // render'da yeni referans olur ve kamera sürekli reset olur.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isCameraActive, language]);
+
   // ── processCode ──────────────────────────────────────────────────────────
   const processCode = async (cleanCode, isManual = false) => {
     const currentPlayer = localStorage.getItem('currentPlayer');
     if (!currentPlayer) return;
 
     setMessage(language === 'tr' ? '⏳ İşleniyor...' : '⏳ Processing...');
-
-    let userLat = null;
-    let userLon = null;
-    try {
-      const pos = await getCurrentPosition();
-      userLat = pos.lat;
-      userLon = pos.lon;
-    } catch { }
 
     try {
       const headers = await getAuthHeader();
@@ -431,7 +481,6 @@ function Scanner() {
         body: JSON.stringify({
           code: cleanCode,
           isManual,
-          ...(userLat !== null && { userLat, userLon }),
         }),
       });
 
@@ -500,7 +549,6 @@ function Scanner() {
       }
 
       if (isCameraActive) stopCamera();
-      if (isManual) setManualCode('');
 
       setModalData({
         point: totalEarnedPoints,
@@ -519,15 +567,55 @@ function Scanner() {
     }
   };
 
+  const handleQuestExpiry = (quest) => {
+    if (!quest) return;
+    const isCompleted = claimedQuests.includes(quest.id);
+
+    let requiredCodes = [];
+    if (Array.isArray(quest.codes)) requiredCodes = quest.codes;
+    else if (quest.codes && typeof quest.codes === 'object') requiredCodes = Object.keys(quest.codes);
+    else if (typeof quest.codes === 'string') requiredCodes = quest.codes.split(',').map(c => c.trim()).filter(Boolean);
+
+    const upperRequiredCodes = requiredCodes.map(c => c.toUpperCase());
+    const requiredCount = upperRequiredCodes.length > 0 ? upperRequiredCodes.length : (quest.required || 1);
+
+    const progressObj = questProgressState[quest.id] || { count: 0, collectedCodes: [] };
+    const collectedCount = upperRequiredCodes.length > 0
+      ? (progressObj.collectedCodes || []).length
+      : (progressObj.count || 0);
+
+    setQuestEndedData({
+      title: quest.title || quest.name || (language === 'tr' ? 'Bilinmeyen Görev' : 'Unknown Quest'),
+      icon: quest.icon || '⏰',
+      collected: isCompleted ? requiredCount : collectedCount,
+      required: requiredCount,
+    });
+    setShowQuestEndedModal(true);
+  };
+
   const startCamera = () => setIsCameraActive(true);
   const stopCamera = () => {
+    const showClosedToast = () => {
+      setMessage(language === 'tr' ? "Kamera kapatıldı." : "Camera closed.");
+      // Mesajı 2 saniye sonra otomatik temizle
+      setTimeout(() => {
+        setMessage((current) => {
+          const closedTr = "Kamera kapatıldı.";
+          const closedEn = "Camera closed.";
+          return current === closedTr || current === closedEn ? '' : current;
+        });
+      }, 2000);
+    };
+
     if (html5QrCodeRef.current && html5QrCodeRef.current.isScanning) {
       html5QrCodeRef.current.stop().then(() => {
         html5QrCodeRef.current.clear();
         setIsCameraActive(false);
-        setMessage(language === 'tr' ? "Kamera kapatıldı." : "Camera closed.");
+        showClosedToast();
       }).catch(err => console.error(err));
-    } else setIsCameraActive(false);
+    } else {
+      setIsCameraActive(false);
+    }
   };
 
   useEffect(() => {
@@ -965,21 +1053,6 @@ function Scanner() {
         )}
 
         <div style={{ display: 'flex', flexDirection: 'column', marginTop: '15px' }}>
-          <div style={{ display: 'flex', gap: '10px', marginBottom: '15px', flexShrink: 0 }}>
-            <input
-              type="text"
-              placeholder={t('manualCodePlaceholder')}
-              value={manualCode}
-              onChange={(e) => setManualCode(e.target.value)}
-              style={{ margin: 0, flex: 1, backgroundColor: 'rgba(255, 255, 255, 0.05)', border: '1px solid rgba(255, 255, 255, 0.1)' }}
-            />
-            <button
-              onClick={() => { if (manualCode.trim()) setTimeout(() => processCode(manualCode.trim(), true), 500); }}
-              style={{ margin: 0, width: 'auto', padding: '0 25px', fontSize: '0.95rem' }}>
-              {t('send')}
-            </button>
-          </div>
-
           {scanHistory.length > 0 && (
             <div style={{ marginTop: '5px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
               {scanHistory.map((item, index) => {

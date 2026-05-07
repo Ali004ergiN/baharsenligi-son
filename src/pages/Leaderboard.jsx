@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { onAuthStateChanged } from 'firebase/auth';
+import { auth } from '../services/firebase';
 import BackButton from '../components/BackButton';
 import { useLanguage } from '../contexts/LanguageContext';
-import { leaderboardApi } from '../services/leaderboardApi'; // Yeni API servisimiz
+import { leaderboardApi } from '../services/leaderboardApi';
 
 function Leaderboard() {
   const { t } = useLanguage();
@@ -13,38 +15,37 @@ function Leaderboard() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  /**
-   * 1. Oturumu Sunucuda Doğrula
-   * Firebase ID token'ı API servisi üzerinden backend'e gönderilir.
-   */
+  // Oturum kontrolü: Firebase Auth + localStorage'daki oyun-içi username.
+  // Backend verifySession çağrısı gereksiz round-trip; auth.currentUser zaten
+  // signInWithEmailAndPassword'dan beri canlı.
   useEffect(() => {
-    async function checkSession() {
-      try {
-        const userData = await leaderboardApi.verifySession();
-        setCurrentUser(userData); // { uid, username }
-      } catch (err) {
-        console.error("Oturum doğrulama hatası:", err);
-        navigate('/'); // Geçersiz oturumda ana sayfaya yönlendir
+    const unsubscribe = onAuthStateChanged(auth, (fbUser) => {
+      if (!fbUser) {
+        navigate('/');
+        return;
       }
-    }
-
-    checkSession();
+      const playerUsername = (localStorage.getItem('currentPlayer') || '').trim();
+      if (!playerUsername) {
+        navigate('/');
+        return;
+      }
+      setCurrentUser({ uid: fbUser.uid, username: playerUsername });
+    });
+    return () => unsubscribe();
   }, [navigate]);
 
-  /**
-   * 2. Sıralama Tablosunu Sunucudan Çek
-   * Tüm sıralama, puan hesaplama ve isim kısaltma işlemleri backend'de (leaderboard.functions.js) yapılır.
-   */
+  // Sıralama tablosunu sunucudan çek
   const fetchLeaderboard = useCallback(async () => {
     if (!currentUser) return;
 
     try {
       setIsLoading(true);
       const data = await leaderboardApi.getLeaderboard();
-      setPlayersList(data.players);
+      setPlayersList(data.players || []);
       setError(null);
     } catch (err) {
-      setError(err.message);
+      console.error('getLeaderboard error:', err);
+      setError(err.message || 'Sıralama tablosu alınamadı.');
     } finally {
       setIsLoading(false);
     }
@@ -66,16 +67,28 @@ function Leaderboard() {
       <div className="app-card">
         
         {/* Başlık ve Geri Butonu */}
-        <div className="flex-fixed" style={{ position: 'relative', display: 'flex', justifyContent: 'center' }}>
-          <div style={{ position: 'absolute', left: 0, top: '15px' }}>
-            <BackButton />
+        <div
+          className="flex-fixed"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '12px',
+            marginTop: '20px',
+            marginBottom: '15px',
+            width: '100%',
+          }}
+        >
+          <div style={{ flexShrink: 0 }}>
+            <BackButton to="/scan" title="Tarayıcıya Dön" />
           </div>
-          <div style={{ textAlign: 'center' }}>
-            <div className="brand-title" style={{ marginTop: '20px', marginBottom: '7px' }}>
+          <div style={{ flex: 1, textAlign: 'center', minWidth: 0 }}>
+            <div className="brand-title" style={{ margin: 0, marginBottom: '4px' }}>
               {t('hiveLeaderboard')} <span>{t('hiveLeaderboardSpan')}</span>
             </div>
-            <div className="subtitle">{t('mostLogos')}</div>
+            <div className="subtitle" style={{ margin: 0 }}>{t('mostLogos')}</div>
           </div>
+          {/* Sağ tarafa hayalet boşluk — başlığın gerçekten ortalanması için */}
+          <div style={{ width: '40px', flexShrink: 0 }} />
         </div>
 
         {/* Liste Alanı */}

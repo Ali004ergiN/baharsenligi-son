@@ -4,7 +4,6 @@ import { auth } from '../services/firebase';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import {
   signInWithEmailAndPassword,
-  signInWithCustomToken,
 } from 'firebase/auth';
 import { containsProfanity } from '../utils/profanityFilter';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -117,6 +116,7 @@ function Welcome() {
   const [lockoutSeconds, setLockoutSeconds]  = useState(0);
   const [lastLoginError, setLastLoginError]  = useState('');
   const [errorMessage, setErrorMessage]      = useState('');
+  const [successMessage, setSuccessMessage]  = useState('');
 
   // Dekoratif arı animasyonları
   const [iconIndex, setIconIndex] = useState(0);
@@ -260,13 +260,24 @@ function Welcome() {
         code:  verificationCode,
       });
 
-      const { customToken, username: verifiedUsername } = result.data;
+      const { username: verifiedUsername } = result.data;
 
-      // Backend'den gelen customToken ile oturum aç
-      await signInWithCustomToken(auth, customToken);
-
-      localStorage.setItem('currentPlayer', verifiedUsername);
-      navigate('/scan');
+      // Hesap backend'de oluşturuldu (Auth + RTDB).
+      // Auto-signin denemiyoruz — Firebase Auth'ın propagation gecikmesi
+      // (eventual consistency) bazen 400 atar. Kullanıcıyı login formuna
+      // yönlendiriyoruz; username alanı zaten doldurulmuş, sadece şifresini
+      // bir kez yazıp giriş yapacak.
+      setUsername(verifiedUsername);
+      setPassword('');
+      setVerificationCode('');
+      setPendingEmail('');
+      setErrorMessage('');
+      setSuccessMessage(
+        language === 'tr'
+          ? 'Hesabın oluşturuldu! Şifrenle giriş yap.'
+          : 'Account created! Log in with your password.'
+      );
+      setCurrentView('login');
     } catch (err) {
       setErrorMessage(extractErrorMessage(err));
     } finally {
@@ -280,6 +291,7 @@ function Welcome() {
   const handleLogin = async (e) => {
     e.preventDefault();
     setErrorMessage('');
+    setSuccessMessage('');
     setLastLoginError('');
 
     if (lockoutSeconds > 0) return; // Geri sayım bitmeden deneme yapma
@@ -723,6 +735,23 @@ function Welcome() {
             onSubmit={handleLogin}
             style={{ width: '100%', zIndex: 10 }}
           >
+            {successMessage && (
+              <div
+                style={{
+                  background: 'rgba(76, 217, 100, 0.12)',
+                  border: '1.5px solid rgba(76, 217, 100, 0.5)',
+                  borderRadius: '12px',
+                  padding: '12px 16px',
+                  marginBottom: '12px',
+                  color: '#4cd964',
+                  fontWeight: '700',
+                  textAlign: 'center',
+                  fontSize: '0.95rem',
+                }}
+              >
+                ✅ {successMessage}
+              </div>
+            )}
             <input
               type="text"
               placeholder={t('usernamePlaceholder')}
@@ -834,7 +863,7 @@ function Welcome() {
             <button
               type="button"
               className="btn-secondary"
-              onClick={() => setCurrentView('welcome')}
+              onClick={() => { setSuccessMessage(''); setCurrentView('welcome'); }}
             >
               {t('cancel')}
             </button>

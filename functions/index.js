@@ -30,12 +30,9 @@ exports.submitTicket = welcome.submitTicket;
 // 3. Leaderboard Modülü
 const leaderboard = require("./leaderboard.functions");
 exports.getLeaderboard = leaderboard.getLeaderboard;
-exports.updateScore = leaderboard.updateScore;
 exports.verifySession = leaderboard.verifySession;
 
-// 4. Profile Modülü
-const profile = require("./profileBackend");
-exports.handleQRScan = profile.handleQRScan;
-
-// 5. Map Modülü (Gerekiyorsa utility olarak kullanılabilir)
-// const map = require("./mapBackend");
+// 4. Profile / Map modülleri kaldırıldı.
+// - profileBackend.handleQRScan: processScan ile çakışan eski versiyon, root-level
+//   RTDB transaction içeriyordu (her tarama tüm DB'yi indirip yazıyor — maliyet faciası).
+// - mapBackend: sadece utility'ler tanımlamış, dışa açılan endpoint yok.

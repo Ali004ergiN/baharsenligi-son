@@ -14,6 +14,16 @@ export default defineConfig({
       '.loca.lt',
     ],
   },
+  // Production build sertleştirme:
+  //   - sourcemap kapalı (DevTools orijinal koda dönüştüremesin)
+  //   - console.log ve debugger ifadeleri minify sırasında atılır
+  build: {
+    sourcemap: false,
+    minify: 'esbuild',
+  },
+  esbuild: {
+    drop: ['console', 'debugger'],
+  },
   plugins: [
     react(),
     VitePWA({

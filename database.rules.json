@@ -1,0 +1,68 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+
+    "players": {
+      "$playerId": {
+        ".read": "auth != null && root.child('uids').child(auth.uid).child('username').val() === $playerId",
+        ".write": false
+      }
+    },
+
+    "leaderboard": {
+      ".read": "auth != null",
+      ".write": false
+    },
+
+    "quests": {
+      ".read": "auth != null",
+      ".write": false
+    },
+
+    "validCodes": {
+      ".read": "auth != null",
+      ".write": false
+    },
+
+    "MetaData": {
+      ".read": "auth != null",
+      ".write": false
+    },
+
+    "systemSettings": {
+      ".read": true,
+      ".write": false
+    },
+
+    "uids": {
+      ".read": false,
+      ".write": false
+    },
+
+    "emails": {
+      ".read": false,
+      ".write": false
+    },
+
+    "pendingVerifications": {
+      ".read": false,
+      ".write": false
+    },
+
+    "rateLimits": {
+      ".read": false,
+      ".write": false
+    },
+
+    "loginAttempts": {
+      ".read": false,
+      ".write": false
+    },
+
+    "tickets": {
+      ".read": false,
+      ".write": false
+    }
+  }
+}

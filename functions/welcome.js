@@ -286,16 +286,38 @@ exports.verifyAndCreateUser = functions.region(region).https.onCall(async (data,
     uid = userRecord.uid;
   } catch (err) {
     console.error("createUser error:", err.code, err.message);
+
+    // Yarım kalmış / RTDB'den temizlenmiş Auth kalıntısını otomatik onar.
+    // Email kodu zaten doğrulandığı için email sahibi olduğu kanıtlanmış durumda;
+    // yeniden create akışına izin veriyoruz (password-reset benzeri güven seviyesi).
     if (err.code === "auth/email-already-exists") {
-      throw new functions.https.HttpsError("already-exists", "Bu e-posta zaten kullanılıyor.");
-    }
-    if (err.code === "auth/invalid-password") {
+      try {
+        const existing = await admin.auth().getUserByEmail(trimmedEmail);
+        const oldUid = existing.uid;
+
+        // RTDB'de tamamlanmış kayıt var mı?
+        const uidSnap = await db.ref(`uids/${oldUid}`).once("value");
+        if (uidSnap.exists()) {
+          // Gerçekten kayıtlı — yeniden kayıt engelle
+          throw new functions.https.HttpsError("already-exists", "Bu e-posta zaten kullanılıyor.");
+        }
+
+        // Auth'da yetim kayıt — sil ve yeniden yarat
+        await admin.auth().deleteUser(oldUid);
+        const userRecord = await admin.auth().createUser({ email: trimmedEmail, password });
+        uid = userRecord.uid;
+      } catch (recoveryErr) {
+        if (recoveryErr instanceof functions.https.HttpsError) throw recoveryErr;
+        console.error("orphan auth recovery failed:", recoveryErr);
+        throw new functions.https.HttpsError("already-exists", "Bu e-posta zaten kullanılıyor.");
+      }
+    } else if (err.code === "auth/invalid-password") {
       throw new functions.https.HttpsError("invalid-argument", "Şifre Firebase tarafından reddedildi (en az 6 karakter olmalı).");
-    }
-    if (err.code === "auth/invalid-email") {
+    } else if (err.code === "auth/invalid-email") {
       throw new functions.https.HttpsError("invalid-argument", "E-posta adresi geçersiz.");
+    } else {
+      throw new functions.https.HttpsError("internal", `Hesap oluşturulamadı: ${err.message}`);
     }
-    throw new functions.https.HttpsError("internal", `Hesap oluşturulamadı: ${err.message}`);
   }
 
   // ── Realtime DB'ye yaz (players / leaderboard / uids)

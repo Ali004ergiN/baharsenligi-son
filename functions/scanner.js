@@ -320,7 +320,7 @@ exports.processScan = onRequest({ region: 'europe-west1' }, async (req, res) => 
   }
   const playerId = auth.username;
 
-  const { code, isManual = false, userLat, userLon } = req.body;
+  const { code, isManual = false } = req.body;
 
   if (!code) {
     return res.status(400).json({ success: false, error: 'missing_fields' });
@@ -370,32 +370,8 @@ exports.processScan = onRequest({ region: 'europe-west1' }, async (req, res) => 
       });
     }
 
-    // ── 5. KONUM DOĞRULAMA ──────────────────────────────────────────────────
-    // Sunucu tarafında yapılır; frontend koordinat tahrifi engellenmiş olur.
-    const hasGeoTarget =
-      typeof codeData.lat === 'number' && typeof codeData.lon === 'number';
-
-    if (hasGeoTarget) {
-      if (typeof userLat !== 'number' || typeof userLon !== 'number') {
-        return res.status(422).json({
-          success: false,
-          error: 'location_required',
-          message: '📍 Bu kod için konum izni gerekli.',
-        });
-      }
-
-      const tolerance = typeof codeData.radius === 'number' ? codeData.radius : 50;
-      const distance = Math.round(haversineDistance(userLat, userLon, codeData.lat, codeData.lon));
-
-      if (distance > tolerance) {
-        return res.status(422).json({
-          success: false,
-          error: 'too_far',
-          distance,
-          message: `🚫 Hedeften ${distance}m uzaktasın. Yaklaşman gerekiyor!`,
-        });
-      }
-    }
+    // KONUM DOĞRULAMA DEVRE DIŞI — frontend GPS göndermiyor, backend kontrol etmiyor.
+    // Eski QR kayıtlarında lat/lon olsa bile dikkate alınmaz; QR doğru ise tarama geçerlidir.
 
     // ── 6. OYUNCU VERİSİ ────────────────────────────────────────────────────
     const [playerSnap, questsSnap] = await Promise.all([

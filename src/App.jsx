@@ -41,7 +41,7 @@ function App() {
       <div style={{
         width: '100vw',
         height: '100dvh',
-        backgroundColor: '#f00',
+        backgroundColor: '#000',
         display: 'flex',
         justifyContent: 'center',
         alignItems: 'center',

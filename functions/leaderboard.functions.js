@@ -92,66 +92,10 @@ exports.getLeaderboard = onRequest(
   }
 );
 
-// ─────────────────────────────────────────────
-// 2. POST /updateScore
-//
-// Önceki durum:
-//   - Skor güncellemesi tamamen client'tan yapılıyordu;
-//     kullanıcı istediği değeri yazabilirdi.
-//
-// Yeni durum:
-//   - Skor yalnızca sunucu tarafında arttırılır
-//   - İstek gövdesinden gelen "delta" değeri validate edilir
-//   - uid, token'dan alınır; client'ın gönderdiğine güvenilmez
-// ─────────────────────────────────────────────
-exports.updateScore = onRequest(
-  { cors: true, region: 'europe-west1' },
-  async (req, res) => {
-    if (req.method !== 'POST') {
-      return res.status(405).json({ error: 'Sadece POST destekleniyor.' });
-    }
-
-    const user = await verifyToken(req, res);
-    if (!user) return;
-
-    const { delta } = req.body;
-
-    if (
-      typeof delta !== 'number' ||
-      !Number.isInteger(delta) ||
-      delta <= 0 ||
-      delta > 1000 // tek istekte maksimum kazanılabilecek skor
-    ) {
-      return res.status(400).json({ error: 'Geçersiz delta değeri.' });
-    }
-
-    try {
-      const db = getDatabase();
-      const playerRef = db.ref(`leaderboard/${user.uid}`);
-
-      await playerRef.transaction((current) => {
-        if (!current) {
-          return {
-            username: user.name || user.email,
-            totalScore: delta,
-            timestamp: Date.now(),
-          };
-        }
-        return {
-          ...current,
-          totalScore: (current.totalScore || 0) + delta,
-          timestamp: current.timestamp, // ilk kayıt zamanı korunur
-        };
-      });
-
-      const updated = await playerRef.once('value');
-      return res.status(200).json({ score: updated.val().totalScore });
-    } catch (err) {
-      console.error('updateScore hatası:', err);
-      return res.status(500).json({ error: 'Skor güncellenemedi.' });
-    }
-  }
-);
+// updateScore endpoint'i kaldırıldı.
+// Skor yalnızca processScan (scanner.js) tarafından artırılır; client kontrol edemez.
+// Eski versiyon `leaderboard/{uid}` yoluna yazıyordu, scanner ise `leaderboard/{username}`
+// yoluna yazıyor — ikisi paralel kalsa duplicate kayıt yaratırdı.
 
 // ─────────────────────────────────────────────
 // 3. GET /verifySession
